@@ -1,8 +1,10 @@
 {
   "domain": "netgear_switch",
   "name": "NETGEAR Switch",
+  "categories": ["computers_network.routers_network"],
   "codeowners": ["@cyberjunky"],
   "config_flow": true,
+  "connectivity": ["network"],
   "dependencies": [],
   "documentation": "https://github.com/cyberjunky/home-assistant-netgear",
   "integration_type": "device",
