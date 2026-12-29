@@ -10,10 +10,9 @@ import voluptuous as vol
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
 from homeassistant.const import CONF_HOST, CONF_PASSWORD
 from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType
-from py_netgear_plus import LoginFailedError
 
 from .const import DOMAIN
-from .coordinator import READ_ERRORS, CannotConnectError, InvalidAuthError, connect
+from .coordinator import READ_ERRORS, SESSION_ERRORS, CannotConnectError, InvalidAuthError, connect
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -25,7 +24,7 @@ def _probe(host: str, password: str) -> tuple[str, str]:
     api = connect(host, password)
     try:
         data = api.get_switch_infos()
-    except LoginFailedError as err:
+    except SESSION_ERRORS as err:
         raise InvalidAuthError(str(err)) from err
     except READ_ERRORS as err:
         raise CannotConnectError(str(err) or type(err).__name__) from err
@@ -33,7 +32,7 @@ def _probe(host: str, password: str) -> tuple[str, str]:
         try:
             # The switch has only a few login sessions
             api.delete_login_cookie()
-        except (LoginFailedError, *READ_ERRORS):
+        except (*SESSION_ERRORS, *READ_ERRORS):
             _LOGGER.debug("Logging out of %s failed", host)
     model = api.switch_model.MODEL_NAME
     # A model whose serial number can't be read: the library's id, of the model and the address

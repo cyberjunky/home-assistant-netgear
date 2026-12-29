@@ -18,6 +18,7 @@ from py_netgear_plus import (
     SwitchModelNotDetectedError,
     models,
 )
+from py_netgear_plus.fetcher import EmptyTemplateParameterError
 
 GS105, GS308 = "192.168.1.22", "192.168.1.23"
 GS105_SERIAL, GS308_SERIAL = "3MX8785Y02A60", "6XK1234567890"
@@ -124,6 +125,8 @@ class FakeSwitch:
     session_ended: dict[str, int] = {}
     # Hosts whose switch refuses every login, as with a wrong password or no free session
     refusing: set[str] = set()
+    # Hosts whose model logs in with a Gambit token: a refused login loses it, and every call needs it
+    gambit: set[str] = set()
     logins = 0
 
     def __init__(self, host: str, password: str) -> None:
@@ -134,6 +137,7 @@ class FakeSwitch:
         self.switch_model: Any = models.AutodetectedSwitchModel
         self.ports = 0
         self.poe_ports: list[int] = []
+        self.token_lost = False
 
     @property
     def _data(self) -> dict[str, Any]:
@@ -150,7 +154,12 @@ class FakeSwitch:
     def get_login_cookie(self) -> bool:
         return self._password == PASSWORD and self.host not in self.refusing
 
+    def _need_token(self) -> None:
+        if self.token_lost:
+            raise EmptyTemplateParameterError("empty attribute Gambit (class variable _gambit)")
+
     def delete_login_cookie(self) -> bool:
+        self._need_token()
         self.logged_out.append(self.host)
         return True
 
@@ -160,11 +169,15 @@ class FakeSwitch:
     def get_switch_infos(self) -> dict[str, Any]:
         if error := self.failing.get(self.host):
             raise error("no answer")
+        self._need_token()
         if self.number <= self.session_ended.get(self.host, 0):
+            # The library tries to log in again by itself first
+            self.token_lost = self.host in self.gambit and self.host in self.refusing
             raise LoginFailedError("Too many authentication failures (3).")
         return {**self._data, "switch_ip": self.host}
 
     def _command(self, name: str, *args: Any, **changes: Any) -> bool:
+        self._need_token()
         self.commands.append((self.host, name, *args))
         if self.command_result:
             self._data.update(changes)
@@ -209,6 +222,7 @@ def fake_switch():
     FakeSwitch.logged_out = []
     FakeSwitch.session_ended = {}
     FakeSwitch.refusing = set()
+    FakeSwitch.gambit = set()
     FakeSwitch.logins = 0
     with patch("custom_components.netgear_switch.coordinator.NetgearSwitchConnector", FakeSwitch):
         yield FakeSwitch

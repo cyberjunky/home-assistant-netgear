@@ -27,6 +27,7 @@ from py_netgear_plus import (
     PageNotLoadedError,
     SwitchModelNotDetectedError,
 )
+from py_netgear_plus.fetcher import EmptyTemplateParameterError
 
 from .const import DOMAIN, SCAN_INTERVAL
 
@@ -47,6 +48,10 @@ READ_ERRORS = (
     NetgearPlusPageParserError,
     InvalidPortStatusError,
 )
+
+# What the library raises when we are no longer logged in. On the models that log in with a Gambit
+# token, a refused login loses the token, and every call that sends it raises the second one.
+SESSION_ERRORS = (LoginFailedError, EmptyTemplateParameterError)
 
 
 class CannotConnectError(Exception):
@@ -109,11 +114,11 @@ class NetgearCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Read the switch; when it no longer accepts our session, log in anew and read again. Blocking."""
         try:
             return self.api.get_switch_infos()
-        except LoginFailedError as err:
+        except SESSION_ERRORS as err:
             _LOGGER.debug("%s ended the session (%s), logging in again", self.host, err)
         try:
             self.api.delete_login_cookie()
-        except (LoginFailedError, *READ_ERRORS) as err:
+        except (*SESSION_ERRORS, *READ_ERRORS) as err:
             _LOGGER.debug("Logging out of %s failed: %s", self.host, err)
         self.api = connect(self.host, self.config_entry.data[CONF_PASSWORD])
         return self.api.get_switch_infos()
@@ -122,7 +127,7 @@ class NetgearCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         async with self._lock:
             try:
                 data = await self.hass.async_add_executor_job(self._read)
-            except (InvalidAuthError, LoginFailedError) as err:
+            except (InvalidAuthError, *SESSION_ERRORS) as err:
                 self._refused += 1
                 if self._refused >= ASK_PASSWORD_AFTER:
                     raise ConfigEntryAuthFailed(str(err)) from err
@@ -139,7 +144,7 @@ class NetgearCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         async with self._lock:
             try:
                 done = await self.hass.async_add_executor_job(command, *args)
-            except (LoginFailedError, *READ_ERRORS) as err:
+            except (*SESSION_ERRORS, *READ_ERRORS) as err:
                 raise HomeAssistantError(
                     translation_domain=DOMAIN,
                     translation_key="command_error",
@@ -158,5 +163,5 @@ class NetgearCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         async with self._lock:
             try:
                 await self.hass.async_add_executor_job(self.api.delete_login_cookie)
-            except (LoginFailedError, *READ_ERRORS) as err:
+            except (*SESSION_ERRORS, *READ_ERRORS) as err:
                 _LOGGER.debug("Logging out of %s failed: %s", self.host, err)

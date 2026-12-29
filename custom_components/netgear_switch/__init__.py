@@ -9,20 +9,39 @@ from __future__ import annotations
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
+from homeassistant.util.hass_dict import HassKey
 
-from .coordinator import CannotConnectError, InvalidAuthError, NetgearConfigEntry, NetgearCoordinator, connect
+from .const import DOMAIN
+from .coordinator import (
+    ASK_PASSWORD_AFTER,
+    CannotConnectError,
+    InvalidAuthError,
+    NetgearConfigEntry,
+    NetgearCoordinator,
+    connect,
+)
 
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.BUTTON, Platform.SENSOR, Platform.SWITCH]
+
+# Per entry: how many setups in a row the switch refused the login. Kept between the tries, as
+# a switch without a free session refuses it the same way as a wrong password.
+REFUSED: HassKey[dict[str, int]] = HassKey(f"{DOMAIN}_refused")
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: NetgearConfigEntry) -> bool:
     host = entry.data[CONF_HOST]
+    refused = hass.data.setdefault(REFUSED, {})
     try:
         api = await hass.async_add_executor_job(connect, host, entry.data[CONF_PASSWORD])
     except InvalidAuthError as err:
-        raise ConfigEntryAuthFailed from err
+        count = refused.pop(entry.entry_id, 0) + 1
+        if count >= ASK_PASSWORD_AFTER:
+            raise ConfigEntryAuthFailed(f"{host} refuses the login ({count} in a row)") from err
+        refused[entry.entry_id] = count
+        raise ConfigEntryNotReady(f"{host} refuses the login ({count} in a row), trying again") from err
     except CannotConnectError as err:
         raise ConfigEntryNotReady(f"{host}: {err}") from err
+    refused.pop(entry.entry_id, None)
     coordinator = NetgearCoordinator(hass, entry, api)
     try:
         await coordinator.async_config_entry_first_refresh()
