@@ -83,8 +83,8 @@ library first.
 
 ## Installation
 
-Through HACS: add `https://github.com/cyberjunky/home-assistant-netgear` as a custom repository of
-the type *Integration*, install **NETGEAR Switch**, and restart Home Assistant.
+Through [HACS](https://hacs.xyz): search for **NETGEAR Switch**, download it, and restart Home
+Assistant.
 
 ## Setup
 
